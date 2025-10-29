@@ -1,0 +1,546 @@
+openapi: 3.0.3
+info:
+  title: User Service API
+  version: "1.0.0"
+  description: |
+    API del microservicio de **Usuarios**.
+    Gestiona cuentas, perfiles, vínculo usuario↔artista y la biblioteca personal
+    (playlists, favoritos, historial).
+
+servers:
+  - url: https://api.example.com/users
+    description: Producción
+  - url: https://staging.api.example.com/users
+    description: Staging
+
+tags:
+  - name: Auth
+    description: Registro, login y sesión de usuario
+  - name: Users
+    description: Perfil del usuario autenticado
+  - name: Playlists
+    description: Playlists, favoritos e historial
+  - name: Artist Links
+    description: Vínculo entre cuentas y artistas
+
+paths:
+  /api/v1/auth/register:
+    post:
+      tags: [Auth]
+      summary: Registro de un nuevo usuario
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        "201":
+          description: Usuario registrado correctamente
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user_id: { type: string, example: u_123 }
+        "409": { $ref: '#/components/responses/Conflict' }
+        "422": { $ref: '#/components/responses/UnprocessableEntity' }
+
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Inicio de sesión de usuario
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        "200":
+          description: Token de acceso generado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthTokens' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "422": { $ref: '#/components/responses/UnprocessableEntity' }
+
+  /api/v1/auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Renovar tokens de sesión
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string }
+      responses:
+        "200":
+          description: Nuevo par de tokens
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthTokens' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/me:
+    get:
+      tags: [Users]
+      summary: Obtener perfil del usuario autenticado
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        "200":
+          description: Perfil del usuario
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserProfile' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+    patch:
+      tags: [Users]
+      summary: Actualizar perfil del usuario
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserProfileUpdate' }
+      responses:
+        "200":
+          description: Perfil actualizado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserProfile' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "422": { $ref: '#/components/responses/UnprocessableEntity' }
+
+  /api/v1/playlists:
+    get:
+      tags: [Playlists]
+      summary: Listar playlists del usuario
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: owner
+          in: query
+          description: Solo se permite el valor 'me' (playlists del usuario autenticado)
+          schema: { type: string, enum: [me], default: me }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        "200":
+          description: Lista de playlists
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Playlist' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Playlists]
+      summary: Crear nueva playlist
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PlaylistCreate' }
+      responses:
+        "201":
+          description: Playlist creada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Playlist' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "422": { $ref: '#/components/responses/UnprocessableEntity' }
+
+  /api/v1/playlists/{playlist_id}:
+    patch:
+      tags: [Playlists]
+      summary: Actualizar playlist
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: playlist_id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PlaylistUpdate' }
+      responses:
+        "200":
+          description: Playlist actualizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Playlist' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "404": { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/playlists/{playlist_id}/tracks:
+    post:
+      tags: [Playlists]
+      summary: Añadir pista a playlist
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: playlist_id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PlaylistAddTrack' }
+      responses:
+        "201": { description: Pista añadida }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "404": { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/playlists/{playlist_id}/tracks/{track_id}:
+    delete:
+      tags: [Playlists]
+      summary: Quitar pista de playlist
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: playlist_id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: track_id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        "204": { description: Eliminada }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "404": { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/favorites/{track_id}:
+    post:
+      tags: [Playlists]
+      summary: Marcar una pista como favorita
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: track_id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        "201": { description: Marcada como favorita }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "404": { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Playlists]
+      summary: Quitar de favoritos
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: track_id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        "204": { description: Eliminada de favoritos }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "404": { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/history:
+    get:
+      tags: [Playlists]
+      summary: Obtener historial de escucha
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        "200":
+          description: Entradas del historial
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/HistoryItem' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/artist-links:
+    post:
+      tags: [Artist Links]
+      summary: Vincular usuario con artista (OWNER/MANAGER)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ArtistLinkCreate' }
+      responses:
+        "201":
+          description: Vínculo creado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ArtistLink' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "409": { $ref: '#/components/responses/Conflict' }
+    get:
+      tags: [Artist Links]
+      summary: Listar vínculos del usuario autenticado
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: user_id
+          in: query
+          schema: { type: string, enum: [me], default: me }
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        "200":
+          description: Vínculos
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ArtistLink' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Clave para garantizar idempotencia en POST
+      schema: { type: string, maxLength: 128 }
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: Identificador de correlación para trazas distribuidas
+      schema: { type: string, maxLength: 64 }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 0, default: 0 }
+    Size:
+      name: size
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    Sort:
+      name: sort
+      in: query
+      description: Campo y dirección (p.ej., created_at,desc)
+      schema: { type: string }
+
+  responses:
+    Unauthorized:
+      description: No autenticado o token inválido
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Recurso no encontrado
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: Conflicto (estado/idempotencia)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    UnprocessableEntity:
+      description: Error de validación
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    # --- Auth ---
+    RegisterRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8 }
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string }
+        password: { type: string }
+
+    AuthTokens:
+      type: object
+      properties:
+        access_token: { type: string }
+        refresh_token: { type: string }
+
+    # --- Perfil ---
+    UserProfile:
+      type: object
+      properties:
+        user_id: { type: string }
+        email: { type: string, format: email }
+        alias: { type: string }
+        avatar_url: { type: string }
+        bio: { type: string }
+        country: { type: string }
+        preferences:
+          type: object
+          properties:
+            language: { type: string }
+            explicit_filter: { type: boolean }
+
+    UserProfileUpdate:
+      type: object
+      properties:
+        alias: { type: string }
+        avatar_url: { type: string }
+        bio: { type: string }
+        country: { type: string }
+        preferences:
+          type: object
+          properties:
+            language: { type: string }
+            explicit_filter: { type: boolean }
+
+    # --- Playlists/Favoritos/Historial ---
+    Playlist:
+      type: object
+      properties:
+        playlist_id: { type: string }
+        user_id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        public: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    PlaylistCreate:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string }
+        description: { type: string }
+        public: { type: boolean }
+
+    PlaylistUpdate:
+      type: object
+      properties:
+        title: { type: string }
+        description: { type: string }
+        public: { type: boolean }
+
+    PlaylistAddTrack:
+      type: object
+      required: [track_id]
+      properties:
+        track_id: { type: string }
+        position:
+          type: integer
+          minimum: 1
+
+    HistoryItem:
+      type: object
+      properties:
+        track_id: { type: string }
+        played_at: { type: string, format: date-time }
+        seconds_played: { type: integer }
+
+    # --- Vínculos usuario↔artista ---
+    ArtistLinkCreate:
+      type: object
+      required: [artist_id, role]
+      properties:
+        artist_id: { type: string }
+        role: { type: string, enum: [OWNER, MANAGER] }
+
+    ArtistLink:
+      type: object
+      properties:
+        user_id: { type: string }
+        artist_id: { type: string }
+        role: { type: string, enum: [OWNER, MANAGER] }
+        created_at: { type: string, format: date-time }
+
+    # --- Error estándar ---
+    Error:
+      type: object
+      properties:
+        code: { type: string, example: VALIDATION_ERROR }
+        message: { type: string }
+        details:
+          type: object
+          additionalProperties: true
+          nullable: true
+
+# Esquemas de eventos publicados por el servicio (referencia no estándar)
+x-events-published:
+  - name: users.v1.user.registered
+    schema:
+      type: object
+      properties:
+        event: { type: string, example: User.Registered }
+        schema_version: { type: string, example: "1.0" }
+        correlation_id: { type: string, example: c-123 }
+        ts: { type: string, format: date-time, example: "2025-10-02T12:00:00Z" }
+        user_id: { type: string, example: u_1 }
+        email_hash: { type: string, example: sha256:... }
+  - name: users.v1.user.updated
+    schema:
+      type: object
+      properties:
+        event: { type: string, example: User.Updated }
+        schema_version: { type: string, example: "1.0" }
+        correlation_id: { type: string }
+        ts: { type: string, format: date-time }
+        user_id: { type: string }
+        fields_changed:
+          type: array
+          items: { type: string }
+  - name: users.v1.artistlink.created
+    schema:
+      type: object
+      properties:
+        event: { type: string, example: ArtistLink.Created }
+        schema_version: { type: string, example: "1.0" }
+        correlation_id: { type: string }
+        ts: { type: string, format: date-time }
+        user_id: { type: string }
+        artist_id: { type: string }
+        role: { type: string, enum: [OWNER, MANAGER] }
+  - name: users.v1.playlist.updated
+    schema:
+      type: object
+      properties:
+        event: { type: string, example: Playlist.Updated }
+        schema_version: { type: string, example: "1.0" }
+        correlation_id: { type: string }
+        ts: { type: string, format: date-time }
+        playlist_id: { type: string }
+        user_id: { type: string }
+        change_type:
+          type: string
+          example: track_added
+          description: track_added | track_removed | metadata_updated
