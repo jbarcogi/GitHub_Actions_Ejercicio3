@@ -1,0 +1,39 @@
+name: Generación de Código OpenAPI
+
+on:
+  push:
+    branches: [ main ]
+
+jobs:
+  generar-codigo:
+    runs-on: ubuntu-latest
+    
+    steps:
+      # Paso 1: Descargar el código
+      - name: Checkout del código
+        uses: actions/checkout@v4
+
+      # Paso 2: Configurar Java
+      - name: Configurar Java 17
+        uses: actions/setup-java@v3
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      # Paso 3: Generar código con OpenAPI Generator
+      - name: Generar código Python-Flask
+        run: |
+          java -jar openapi-generator-cli.jar generate -i api.yaml -g python-flask -o ./openapi_server
+
+      # Paso 4: Comprimir el código generado
+      - name: Comprimir código generado
+        run: |
+          zip -r openapi_server.zip openapi_server/
+
+      # Paso 5: Subir como artifact
+      - name: Subir artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: openapi-server-code
+          path: openapi_server.zip
+          retention-days: 30
